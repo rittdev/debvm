@@ -40,6 +40,8 @@ rm mini.iso
 
 make_cd stable amd64
 make_cd unstable amd64
-make_cd stable i386
-make_cd unstable i386
+#make_cd stable i386
+#make_cd unstable i386
+make_cd stable arm64
+make_cd unstable arm64
 
