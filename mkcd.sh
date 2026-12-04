@@ -30,7 +30,7 @@ genisoimage \
  -r -J -no-emul-boot \
  -boot-load-size 4 \
  -boot-info-table \
- -b isolinux.bin \
+ -e boot/grub/efi.img \
  -c boot.cat \
  ./image
 
