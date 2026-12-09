@@ -1,0 +1,107 @@
+name: Build Custom Debian Mini ISO with Preseed
+
+on:
+  workflow_dispatch:          # Manual trigger
+  schedule:
+    - cron: '0 0 * * 0'       # Weekly (Sunday) to pick up new stable mini.iso
+  push:
+    paths:
+      - '.github/workflows/build-custom-iso.yml'
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso isolinux syslinux-common
+
+      - name: Download latest stable Debian mini.iso
+        run: |
+          curl -L -o mini.iso https://deb.debian.org/debian/dists/stable/main/installer-arm64/current/images/netboot/mini.iso
+          ls -lh mini.iso
+
+      - name: Extract ISO contents
+        run: |
+          mkdir -p isofiles
+          xorriso -osirrox on -indev mini.iso -extract / isofiles
+          echo "Extracted structure:"
+          find isofiles -type f | head -50
+
+      - name: Modify boot configurations for default preseed
+        run: |
+          PRESEED_URL="https://rittdev.com/debvm/psdeb-stable.txt"
+          BOOT_PARAMS="auto=true priority=critical preseed/url=${PRESEED_URL}"
+
+          # ISOLINUX (BIOS)
+          for cfg in isofiles/isolinux.cfg isofiles/isolinux/isolinux.cfg isofiles/isolinux/*.cfg; do
+            if [ -f "$cfg" ]; then
+              echo "Modifying $cfg"
+              chmod +w "$cfg" || true
+              sed -i -E "s/(append|APPEND)(.*)/\1\2 ${BOOT_PARAMS}/" "$cfg"
+              sed -i -E 's/^timeout[[:space:]]+[0-9]+/timeout 10/' "$cfg" || true
+              sed -i -E 's/^default[[:space:]]+.*/default install/' "$cfg" || true
+              if ! grep -qi '^timeout' "$cfg"; then
+                echo "timeout 10" >> "$cfg"
+              fi
+            fi
+          done
+
+          # GRUB (UEFI)
+          for cfg in isofiles/boot/grub/grub.cfg isofiles/boot/grub/*-efi/grub.cfg; do
+            if [ -f "$cfg" ]; then
+              echo "Modifying $cfg"
+              chmod +w "$cfg" || true
+              sed -i -E "s/(linux[[:space:]]+[^[:space:]]+)(.*)/\1\2 ${BOOT_PARAMS}/" "$cfg"
+              sed -i -E 's/^set timeout=.*/set timeout=10/' "$cfg" || true
+              if ! grep -q 'set timeout' "$cfg"; then
+                sed -i '1i set timeout=10' "$cfg"
+              fi
+            fi
+          done
+
+          echo "=== Sample of modified configs ==="
+          find isofiles -name "*.cfg" -exec echo "----- {} -----" \; -exec head -n 25 {} \;
+
+      - name: Rebuild bootable ISO
+        run: |
+          MBR_TEMPLATE=$(find /usr -name isohdpfx.bin 2>/dev/null | head -n 1)
+          [ -z "$MBR_TEMPLATE" ] && MBR_TEMPLATE="/usr/lib/ISOLINUX/isohdpfx.bin"
+          echo "Using MBR template: $MBR_TEMPLATE"
+
+          if [ -f isofiles/isolinux/isolinux.bin ]; then
+            BOOT_BIN="isolinux/isolinux.bin"
+            BOOT_CAT="isolinux/boot.cat"
+          else
+            BOOT_BIN="isolinux.bin"
+            BOOT_CAT="boot.cat"
+          fi
+
+          EFI_IMG="boot/grub/efi.img"
+
+          xorriso -as mkisofs \
+            -r -V "Debian Stable Custom Mini Preseed" \
+            -o rittdev-debian-arm64.iso \
+            -J -joliet-long -cache-inodes \
+            -isohybrid-mbr "$MBR_TEMPLATE" \
+            -b "$BOOT_BIN" \
+            -c "$BOOT_CAT" \
+            -boot-load-size 4 -boot-info-table -no-emul-boot \
+            -eltorito-alt-boot \
+            -e "$EFI_IMG" \
+            -no-emul-boot -isohybrid-gpt-basdat \
+            isofiles
+
+          ls -lh rittdev-debian-arm64.iso
+
+      - name: Upload custom ISO as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rittdev-debian-arm64-iso
+          path: rittdev-debian-arm64.iso
+          retention-days: 90
+          if-no-files-found: error
