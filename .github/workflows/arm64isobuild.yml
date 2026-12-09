@@ -37,26 +37,28 @@ jobs:
           PRESEED_URL="https://rittdev.com/debvm/psdeb-stable.txt"
           BOOT_PARAMS="auto=true priority=critical preseed/url=${PRESEED_URL}"
 
-          # ISOLINUX (BIOS)
+          # Handle isolinux configs (BIOS boot)
           for cfg in isofiles/isolinux.cfg isofiles/isolinux/isolinux.cfg isofiles/isolinux/*.cfg; do
             if [ -f "$cfg" ]; then
               echo "Modifying $cfg"
               chmod +w "$cfg" || true
-              sed -i -E "s/(append|APPEND)(.*)/\1\2 ${BOOT_PARAMS}/" "$cfg"
+              # Use | as delimiter because BOOT_PARAMS contains /
+              sed -i -E "s|(append|APPEND)(.*)|\1\2 ${BOOT_PARAMS}|" "$cfg"
               sed -i -E 's/^timeout[[:space:]]+[0-9]+/timeout 10/' "$cfg" || true
               sed -i -E 's/^default[[:space:]]+.*/default install/' "$cfg" || true
-              if ! grep -qi '^timeout' "$cfg"; then
+              if ! grep -q -i '^timeout' "$cfg"; then
                 echo "timeout 10" >> "$cfg"
               fi
             fi
           done
 
-          # GRUB (UEFI)
+          # Handle GRUB configs (UEFI boot)
           for cfg in isofiles/boot/grub/grub.cfg isofiles/boot/grub/*-efi/grub.cfg; do
             if [ -f "$cfg" ]; then
               echo "Modifying $cfg"
               chmod +w "$cfg" || true
-              sed -i -E "s/(linux[[:space:]]+[^[:space:]]+)(.*)/\1\2 ${BOOT_PARAMS}/" "$cfg"
+              # Use | as delimiter because BOOT_PARAMS contains /
+              sed -i -E "s|(linux[[:space:]]+[^[:space:]]+)(.*)|\1\2 ${BOOT_PARAMS}|" "$cfg"
               sed -i -E 's/^set timeout=.*/set timeout=10/' "$cfg" || true
               if ! grep -q 'set timeout' "$cfg"; then
                 sed -i '1i set timeout=10' "$cfg"
@@ -64,8 +66,8 @@ jobs:
             fi
           done
 
-          echo "=== Sample of modified configs ==="
-          find isofiles -name "*.cfg" -exec echo "----- {} -----" \; -exec head -n 25 {} \;
+          echo "Modified configs sample:"
+          find isofiles -name "*.cfg" -exec head -n 20 {} \;
 
       - name: Rebuild bootable ISO
         run: |
