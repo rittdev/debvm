@@ -73,35 +73,54 @@ jobs:
 
       - name: Rebuild bootable ISO
         run: |
+          # Locate isohdpfx.bin (for BIOS hybrid)
           MBR_TEMPLATE=$(find /usr -name isohdpfx.bin 2>/dev/null | head -n 1)
-          [ -z "$MBR_TEMPLATE" ] && MBR_TEMPLATE="/usr/lib/ISOLINUX/isohdpfx.bin"
+          if [ -z "$MBR_TEMPLATE" ]; then
+            MBR_TEMPLATE="/usr/lib/ISOLINUX/isohdpfx.bin"
+          fi
           echo "Using MBR template: $MBR_TEMPLATE"
 
-          if [ -f isofiles/isolinux/isolinux.bin ]; then
-            BOOT_BIN="isolinux/isolinux.bin"
-            BOOT_CAT="isolinux/boot.cat"
+          # Find isolinux.bin (BIOS boot) — may be in root or isolinux/ subdirectory
+          ISOLINUX_BIN=$(find isofiles -name isolinux.bin -type f | head -n 1)
+          if [ -n "$ISOLINUX_BIN" ]; then
+            BOOT_BIN="${ISOLINUX_BIN#isofiles/}"
+            BOOT_CAT=$(dirname "$BOOT_BIN")/boot.cat
+            if [ ! -f "isofiles/$BOOT_CAT" ]; then
+              BOOT_CAT="boot.cat"
+            fi
+            echo "Found isolinux.bin at: $BOOT_BIN"
+            BIOS_BOOT_ARGS="-isohybrid-mbr $MBR_TEMPLATE -b $BOOT_BIN -c $BOOT_CAT -boot-load-size 4 -boot-info-table -no-emul-boot"
           else
-            BOOT_BIN="isolinux.bin"
-            BOOT_CAT="boot.cat"
+            echo "No isolinux.bin found — building UEFI/GRUB-only ISO"
+            BIOS_BOOT_ARGS=""
           fi
 
-          EFI_IMG="boot/grub/efi.img"
+          # Find EFI image
+          EFI_IMG=$(find isofiles -name efi.img -type f | head -n 1)
+          if [ -n "$EFI_IMG" ]; then
+            EFI_REL="${EFI_IMG#isofiles/}"
+            echo "Found efi.img at: $EFI_REL"
+            EFI_BOOT_ARGS="-eltorito-alt-boot -e $EFI_REL -no-emul-boot -isohybrid-gpt-basdat"
+          else
+            echo "No efi.img found"
+            EFI_BOOT_ARGS=""
+          fi
+
+          if [ -z "$BIOS_BOOT_ARGS" ] && [ -z "$EFI_BOOT_ARGS" ]; then
+            echo "ERROR: Could not find any boot files (isolinux.bin or efi.img)"
+            exit 1
+          fi
 
           xorriso -as mkisofs \
             -r -V "DebStableCustomMini" \
             -o rittdev-debian-arm64.iso \
             -J -joliet-long -cache-inodes \
-            -isohybrid-mbr "$MBR_TEMPLATE" \
-            -b "$BOOT_BIN" \
-            -c "$BOOT_CAT" \
-            -boot-load-size 4 -boot-info-table -no-emul-boot \
-            -eltorito-alt-boot \
-            -e "$EFI_IMG" \
-            -no-emul-boot -isohybrid-gpt-basdat \
+            $BIOS_BOOT_ARGS \
+            $EFI_BOOT_ARGS \
             isofiles
 
           ls -lh rittdev-debian-arm64.iso
-
+          
       - name: Upload custom ISO as artifact
         uses: actions/upload-artifact@v6
         with:
