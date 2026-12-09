@@ -1,0 +1,95 @@
+name: Build custom Debian arm64 netboot ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      preseed_url:
+        description: "Preseed file URL"
+        required: false
+        default: "https://rittdev.com/debvm/psdeb-stable.txt"
+  schedule:
+    - cron: "0 5 * * 1"   # weekly, Mondays 05:00 UTC; remove if not wanted
+
+env:
+  DEBIAN_SUITE: stable
+  PRESEED_URL: ${{ inputs.preseed_url || 'https://rittdev.com/debvm/psdeb-stable.txt' }}
+  IMAGES_URL: https://deb.debian.org/debian/dists/stable/main/installer-arm64/current/images
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+
+      - name: Determine current stable release
+        run: |
+          curl -fsSL "https://deb.debian.org/debian/dists/${DEBIAN_SUITE}/Release" -o Release
+          echo "DEBIAN_VERSION=$(grep '^Version:' Release | awk '{print $2}')" >> "$GITHUB_ENV"
+          echo "DEBIAN_CODENAME=$(grep '^Codename:' Release | awk '{print $2}')" >> "$GITHUB_ENV"
+
+      - name: Download mini.iso and verify checksum
+        run: |
+          mkdir -p netboot
+          curl -fsSL "${IMAGES_URL}/SHA256SUMS" -o SHA256SUMS
+          curl -fsSL "${IMAGES_URL}/netboot/mini.iso" -o netboot/mini.iso
+          grep ' \./netboot/mini\.iso$' SHA256SUMS | sha256sum -c -
+
+      - name: Check that the preseed URL is reachable
+        run: curl -fsSIL "$PRESEED_URL" > /dev/null
+
+      - name: Patch grub.cfg
+        run: |
+          # Pull the existing GRUB config out of the ISO
+          xorriso -osirrox on -indev netboot/mini.iso -extract /boot/grub/grub.cfg grub.cfg
+          chmod u+w grub.cfg
+
+          echo "--- original grub.cfg ---"
+          cat grub.cfg
+
+          # Add preseed args right after the kernel path on every installer linux line
+          sed -i -E "s|^([[:space:]]*linux[[:space:]]+/install[^[:space:]]*/vmlinuz)|\1 auto=true priority=critical url=${PRESEED_URL}|" grub.cfg
+
+          echo "--- patched grub.cfg ---"
+          cat grub.cfg
+
+          # Fail loudly if the patch didn't apply
+          grep -q "url=${PRESEED_URL}" grub.cfg
+
+      - name: Build custom ISO (preserving original boot setup)
+        run: |
+          OUT="debian-${DEBIAN_VERSION}-${DEBIAN_CODENAME}-arm64-netboot-preseed.iso"
+          echo "OUT_ISO=$OUT" >> "$GITHUB_ENV"
+
+          # Copy the original ISO and replace only grub.cfg, replaying the
+          # original El Torito / EFI boot configuration so it boots identically.
+          xorriso \
+            -indev netboot/mini.iso \
+            -outdev "$OUT" \
+            -map grub.cfg /boot/grub/grub.cfg \
+            -boot_image any replay \
+            -commit
+
+      - name: Verify output
+        run: |
+          echo "--- boot records, original ---"
+          xorriso -indev netboot/mini.iso -report_el_torito plain 2>/dev/null || true
+          echo "--- boot records, custom ---"
+          xorriso -indev "$OUT_ISO" -report_el_torito plain 2>/dev/null || true
+
+          xorriso -osirrox on -indev "$OUT_ISO" -extract /boot/grub/grub.cfg check.cfg
+          grep "url=${PRESEED_URL}" check.cfg
+
+          sha256sum "$OUT_ISO" | tee "${OUT_ISO}.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-${{ env.DEBIAN_VERSION }}-arm64-netboot-preseed
+          path: |
+            ${{ env.OUT_ISO }}
+            ${{ env.OUT_ISO }}.sha256
+          if-no-files-found: error
+          retention-days: 30
