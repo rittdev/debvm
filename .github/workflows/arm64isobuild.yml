@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install dependencies
         run: |
@@ -29,6 +29,8 @@ jobs:
         run: |
           mkdir -p isofiles
           xorriso -osirrox on -indev mini.iso -extract / isofiles
+          # Make everything writable so sed -i and other tools can modify files
+          chmod -R u+w isofiles
           echo "Extracted structure:"
           find isofiles -type f | head -50
 
@@ -101,7 +103,7 @@ jobs:
           ls -lh rittdev-debian-arm64.iso
 
       - name: Upload custom ISO as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: rittdev-debian-arm64-iso
           path: rittdev-debian-arm64.iso
