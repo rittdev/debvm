@@ -40,47 +40,54 @@ jobs:
       - name: Check that the preseed URL is reachable
         run: curl -fsSIL "$PRESEED_URL" > /dev/null
 
-      - name: Inspect ISO and patch grub.cfg
+      - name: Extract ISO and patch boot configs
         run: |
-          echo "--- boot-related files in ISO ---"
-          xorriso -indev netboot/mini.iso -find / -type f 2>/dev/null \
-            | grep -Ei 'grub|vmlinuz|linux|initrd' || true
+          mkdir iso
+          xorriso -osirrox on -indev netboot/mini.iso -extract / iso
+          chmod -R u+w iso
 
-          GRUB_PATH=$(xorriso -indev netboot/mini.iso -find / -type f -name grub.cfg 2>/dev/null \
-            | tr -d "'" | head -n1)
-          if [ -z "$GRUB_PATH" ]; then
-            echo "::error::No grub.cfg found in mini.iso"
+          echo "--- file tree ---"
+          (cd iso && find . -type f | sort)
+
+          echo "--- all grub.cfg files ---"
+          find iso -name 'grub.cfg' -exec sh -c 'echo "=== $1 ==="; cat "$1"' _ {} \;
+
+          # Every text file with a linux/linuxefi line is a boot config
+          grep -rIlE '^[[:space:]]*(linux|linuxefi)[[:space:]]' iso > candidates.txt || true
+          echo "--- files with linux lines ---"
+          cat candidates.txt
+
+          if [ ! -s candidates.txt ]; then
+            echo "::error::No boot config with linux lines found; see the file tree above"
             exit 1
           fi
-          echo "Found grub.cfg at: $GRUB_PATH"
-          echo "GRUB_PATH=$GRUB_PATH" >> "$GITHUB_ENV"
 
-          xorriso -osirrox on -indev netboot/mini.iso -extract "$GRUB_PATH" grub.cfg
-          chmod u+w grub.cfg
+          : > patched.txt
+          while read -r f; do
+            sed -i -E "s#^([[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+)#\1 auto=true priority=critical url=${PRESEED_URL}#" "$f"
+            echo "${f#iso}" >> patched.txt
+            echo "=== patched: $f ==="
+            cat "$f"
+          done < candidates.txt
 
-          echo "--- original grub.cfg ---"
-          cat grub.cfg
-
-          # Append preseed args after the kernel path on every linux/linuxefi line
-          sed -i -E "s#^([[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+)#\1 auto=true priority=critical url=${PRESEED_URL}#" grub.cfg
-
-          echo "--- patched grub.cfg ---"
-          cat grub.cfg
-
-          grep -qF "url=${PRESEED_URL}" grub.cfg || {
-            echo "::error::Patch did not apply; check the original grub.cfg above"
-            exit 1
-          }
+          while read -r f; do
+            grep -qF "url=${PRESEED_URL}" "iso$f" || { echo "::error::Patch failed on $f"; exit 1; }
+          done < patched.txt
 
       - name: Build custom ISO (preserving original boot setup)
         run: |
           OUT="debian-${DEBIAN_VERSION}-${DEBIAN_CODENAME}-arm64-netboot-preseed.iso"
           echo "OUT_ISO=$OUT" >> "$GITHUB_ENV"
 
+          args=()
+          while read -r f; do
+            args+=(-map "iso$f" "$f")
+          done < patched.txt
+
           xorriso \
             -indev netboot/mini.iso \
             -outdev "$OUT" \
-            -map grub.cfg "$GRUB_PATH" \
+            "${args[@]}" \
             -boot_image any replay \
             -commit
 
@@ -91,8 +98,11 @@ jobs:
           echo "--- boot records, custom ---"
           xorriso -indev "$OUT_ISO" -report_el_torito plain 2>/dev/null || true
 
-          xorriso -osirrox on -indev "$OUT_ISO" -extract "$GRUB_PATH" check.cfg
-          grep -F "url=${PRESEED_URL}" check.cfg
+          mkdir check
+          while read -r f; do
+            xorriso -osirrox on -indev "$OUT_ISO" -extract "$f" "check/$(echo "$f" | tr / _)"
+          done < patched.txt
+          grep -rF "url=${PRESEED_URL}" check
 
           sha256sum "$OUT_ISO" | tee "${OUT_ISO}.sha256"
 
