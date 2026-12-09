@@ -88,7 +88,7 @@ jobs:
           EFI_IMG="boot/grub/efi.img"
 
           xorriso -as mkisofs \
-            -r -V "Debian Stable Custom Mini Preseed" \
+            -r -V "DebStableCustomMini" \
             -o rittdev-debian-arm64.iso \
             -J -joliet-long -cache-inodes \
             -isohybrid-mbr "$MBR_TEMPLATE" \
