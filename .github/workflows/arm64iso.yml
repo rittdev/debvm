@@ -40,35 +40,47 @@ jobs:
       - name: Check that the preseed URL is reachable
         run: curl -fsSIL "$PRESEED_URL" > /dev/null
 
-      - name: Patch grub.cfg
+      - name: Inspect ISO and patch grub.cfg
         run: |
-          # Pull the existing GRUB config out of the ISO
-          xorriso -osirrox on -indev netboot/mini.iso -extract /boot/grub/grub.cfg grub.cfg
+          echo "--- boot-related files in ISO ---"
+          xorriso -indev netboot/mini.iso -find / -type f 2>/dev/null \
+            | grep -Ei 'grub|vmlinuz|linux|initrd' || true
+
+          GRUB_PATH=$(xorriso -indev netboot/mini.iso -find / -type f -name grub.cfg 2>/dev/null \
+            | tr -d "'" | head -n1)
+          if [ -z "$GRUB_PATH" ]; then
+            echo "::error::No grub.cfg found in mini.iso"
+            exit 1
+          fi
+          echo "Found grub.cfg at: $GRUB_PATH"
+          echo "GRUB_PATH=$GRUB_PATH" >> "$GITHUB_ENV"
+
+          xorriso -osirrox on -indev netboot/mini.iso -extract "$GRUB_PATH" grub.cfg
           chmod u+w grub.cfg
 
           echo "--- original grub.cfg ---"
           cat grub.cfg
 
-          # Add preseed args right after the kernel path on every installer linux line
-          sed -i -E "s|^([[:space:]]*linux[[:space:]]+/install[^[:space:]]*/vmlinuz)|\1 auto=true priority=critical url=${PRESEED_URL}|" grub.cfg
+          # Append preseed args after the kernel path on every linux/linuxefi line
+          sed -i -E "s#^([[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+)#\1 auto=true priority=critical url=${PRESEED_URL}#" grub.cfg
 
           echo "--- patched grub.cfg ---"
           cat grub.cfg
 
-          # Fail loudly if the patch didn't apply
-          grep -q "url=${PRESEED_URL}" grub.cfg
+          grep -qF "url=${PRESEED_URL}" grub.cfg || {
+            echo "::error::Patch did not apply; check the original grub.cfg above"
+            exit 1
+          }
 
       - name: Build custom ISO (preserving original boot setup)
         run: |
           OUT="debian-${DEBIAN_VERSION}-${DEBIAN_CODENAME}-arm64-netboot-preseed.iso"
           echo "OUT_ISO=$OUT" >> "$GITHUB_ENV"
 
-          # Copy the original ISO and replace only grub.cfg, replaying the
-          # original El Torito / EFI boot configuration so it boots identically.
           xorriso \
             -indev netboot/mini.iso \
             -outdev "$OUT" \
-            -map grub.cfg /boot/grub/grub.cfg \
+            -map grub.cfg "$GRUB_PATH" \
             -boot_image any replay \
             -commit
 
@@ -79,8 +91,8 @@ jobs:
           echo "--- boot records, custom ---"
           xorriso -indev "$OUT_ISO" -report_el_torito plain 2>/dev/null || true
 
-          xorriso -osirrox on -indev "$OUT_ISO" -extract /boot/grub/grub.cfg check.cfg
-          grep "url=${PRESEED_URL}" check.cfg
+          xorriso -osirrox on -indev "$OUT_ISO" -extract "$GRUB_PATH" check.cfg
+          grep -F "url=${PRESEED_URL}" check.cfg
 
           sha256sum "$OUT_ISO" | tee "${OUT_ISO}.sha256"
 
