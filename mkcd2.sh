@@ -156,9 +156,12 @@ done < patched.txt
 while read -r f; do
   out="check/$(echo "$f" | tr / _)"
   xorriso -osirrox on -indev "${OUT_DIR}/${OUT_ISO}" -extract "$f" "$out"
-  # cpio newc stores names and file contents uncompressed inside the gzip stream
-  gzip -dc "$out" | grep -aqF "preseed.cfg" || fail "preseed.cfg not found in $f"
-  gzip -dc "$out" | grep -aqF -- "$PRESEED_MARKER" || fail "preseed contents not found in $f"
+
+  # Decompress to a file rather than piping into grep -q: with pipefail,
+  # grep exiting early makes gzip die with SIGPIPE and fails the pipeline.
+  gzip -dc "$out" > "${out}.cpio"
+  grep -aqF "preseed.cfg" "${out}.cpio" || fail "preseed.cfg not found in $f"
+  grep -aqF -- "$PRESEED_MARKER" "${out}.cpio" || fail "preseed contents not found in $f"
   log "Verified preseed in output ISO: $f"
 done < patched_initrds.txt
 
