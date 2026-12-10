@@ -14,6 +14,7 @@ PRESEED_URL="${PRESEED_URL:-https://rittdev.com/debvm/psdeb-stable.txt}"
 PRESEED_FILE="${PRESEED_FILE:-}"   # if set, used instead of downloading PRESEED_URL
 DEBIAN_SUITE="${DEBIAN_SUITE:-stable}"
 DEBIAN_MIRROR="${DEBIAN_MIRROR:-https://deb.debian.org/debian}"
+KERNEL_ARGS="${KERNEL_ARGS:-auto=true priority=critical console=ttyAMA0,115200 console=tty0}"
 WORK_DIR="${WORK_DIR:-work}"
 OUT_DIR="${OUT_DIR:-out}"
 
@@ -88,7 +89,10 @@ cat candidates.txt
 # --- Patch kernel command lines (no url=; the preseed lives in the initrd) ---
 : > patched.txt
 while read -r f; do
-  sed -i -E 's#^([[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+)#\1 auto=true priority=critical#' "$f"
+  # Drop 'quiet' so boot messages are visible
+  sed -i -E '/^[[:space:]]*(linux|linuxefi)[[:space:]]/ s/[[:space:]]quiet([[:space:]]|$)/ /g' "$f"
+  # Append our args after the kernel path
+  sed -i -E "s#^([[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+)#\1 ${KERNEL_ARGS}#" "$f"
   echo "${f#iso}" >> patched.txt
   log "Patched: $f"
   cat "$f"
