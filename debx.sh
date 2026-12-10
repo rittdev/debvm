@@ -32,11 +32,6 @@ apt-get -y install --no-install-recommends \
 apt-get -y install --no-install-recommends \
 	alsa-utils
 
-# vmware support
-
-apt-get -y install --no-install-recommends \
-	open-vm-tools-desktop
-
 # web and pdf
 
 apt-get -y install --no-install-recommends \
