@@ -25,7 +25,7 @@ jobs:
         env:
           PRESEED_URL: ${{ inputs.preseed_url || 'https://rittdev.com/debvm/psdeb-stable.txt' }}
           OUT_DIR: out
-        run: bash scripts/mkcd2.sh
+        run: bash mkcd2.sh
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
