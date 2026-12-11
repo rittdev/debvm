@@ -15,7 +15,7 @@ chmod -R +w image
 cp grub.cfg image/boot/grub/
 
 xorriso -as mkisofs \
-  -r -V "DebVMIso" \
+  -r -V "DEBVMISO" \
   -o debvm.iso \
   -J -joliet-long \
   -eltorito-alt-boot \
