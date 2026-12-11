@@ -6,7 +6,13 @@ else
 DOWNLOADER='wget'
 fi
 
-FIREFOX_VERSION=162.0
+FIREFOX_VERSION=$(curl -s "https://mozilla.org" \
+  | grep -o '"LATEST_FIREFOX_VERSION": *"[^"]*"' \
+  | sed -E 's/.*"([^"]+)"/\1/')
+
+echo "Latest Firefox version: $FIREFOX_VERSION"
+
+#FIREFOX_VERSION=162.0
 
 FIREFOX_FILE="firefox-$FIREFOX_VERSION.tar.xz"
 BOOKMARKS_FILE="bookmarks-blank.json"
