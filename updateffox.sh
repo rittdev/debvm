@@ -6,9 +6,8 @@ else
 DOWNLOADER='wget'
 fi
 
-FIREFOX_VERSION=$(curl -s "https://mozilla.org" \
-  | grep -o '"LATEST_FIREFOX_VERSION": *"[^"]*"' \
-  | sed -E 's/.*"([^"]+)"/\1/')
+FIREFOX_VERSION=$(curl -fsSL https://product-details.mozilla.org/1.0/firefox_versions.json \
+  | grep -oP '"LATEST_FIREFOX_VERSION":\s*"\K[^"]+')
 
 echo "Latest Firefox version: $FIREFOX_VERSION"
 
