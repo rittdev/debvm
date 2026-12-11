@@ -1,4 +1,4 @@
-name: Debian Install Images
+name: Debian arm64 Preseed ISO
 
 on:
   push:
