@@ -26,7 +26,7 @@ echo "Packaging patched iso"
 
 xorriso -as mkisofs \
   -r -V "DEBVMISO" \
-  -o debvm.iso \
+  -o debvm-arm64.iso \
   -J -joliet-long \
   -eltorito-alt-boot \
   -e boot/grub/efi.img \
