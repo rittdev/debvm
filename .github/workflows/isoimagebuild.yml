@@ -12,20 +12,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
 
-    - name: Install prerequisites
-      run: sudo apt-get install -y libarchive-tools genisoimage
+    - name: Get current date
+      run: echo "CURRENT_DATE=$(date +'%Y-%m-%d')" >> $GITHUB_ENV
+    
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y software-properties-common
+        sudo add-apt-repository universe
+        sudo apt-get update
+        sudo apt-get install -y xorriso
 
-    - name: Build Images
+    - name: Build ISO
       run: ./mkcd.sh
 
     - name: Upload Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with: 
-        name: rittdev-iso
+        name: debvm-iso-${{ env.CURRENT_DATE }}
         path: |
-          rittdev-stable-amd64.iso
-          rittdev-stable-i386.iso
-          rittdev-unstable-amd64.iso
-          rittdev-unstable-i386.iso
+          debvm-arm64.iso
